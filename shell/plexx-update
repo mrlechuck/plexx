@@ -1,57 +1,37 @@
 #!/bin/bash
+set -euo pipefail
 
-cd ..
+# Run from the project root regardless of the caller's working directory
+cd "$(dirname "$0")/.."
 
-echo Plexx Modules Current Version
-echo Plex
-docker inspect -f '{{ index .Config.Labels "build_version" }}' plex
-echo Tautulli
-docker inspect -f '{{ index .Config.Labels "build_version" }}' tautulli
-echo Seerr
-docker inspect -f '{{ index .Config.Labels "build_version" }}' seerr
-echo Radarr
-docker inspect -f '{{ index .Config.Labels "build_version" }}' radarr
-echo Sonarr
-docker inspect -f '{{ index .Config.Labels "build_version" }}' sonarr
-echo Jackett
-docker inspect -f '{{ index .Config.Labels "build_version" }}' jackett
-echo Flaresolverr
-docker inspect -f '{{ index .Config.Labels "build_version" }}' flaresolverr
-echo qBittorrent
-docker inspect -f '{{ index .Config.Labels "build_version" }}' qbittorrent
+print_versions() {
+  local service container version
+  for service in $(docker compose config --services); do
+    container="$(docker compose ps -q "$service")"
+    if [ -z "$container" ]; then
+      printf '%-14s %s\n' "$service" "not running"
+      continue
+    fi
+    # linuxserver.io images use build_version, others the OCI version label
+    version="$(docker inspect -f '{{ with index .Config.Labels "build_version" }}{{ . }}{{ else }}{{ index .Config.Labels "org.opencontainers.image.version" }}{{ end }}' "$container")"
+    printf '%-14s %s\n' "$service" "${version:-N/D}"
+  done
+}
 
-echo Docker Down...
-docker compose down
+echo "Plexx Modules Current Version"
+print_versions
 
-echo Docker Pulling...
+# Pull while the stack is still running, so downtime is limited to the recreate
+echo "Docker Pulling..."
 docker compose pull
 
-echo Check Dangling Containers, Images And Volumes...
-docker ps -a -f "status=exited"
-docker images -f "dangling=true"
-docker volume ls -f "dangling=true"
-
-echo Clean Dangling Containers, Images And Volumes...
-docker system prune -a -f --volumes
-
-echo Docker Up...
+# Recreate only the containers whose image changed
+echo "Docker Up..."
 docker compose up -d
 
-echo Plexx Modules Updated Version
+# Remove only the old images left dangling by the update (no -a, no volumes)
+echo "Clean Dangling Images..."
+docker image prune -f
 
-echo Plex
-docker inspect -f '{{ index .Config.Labels "build_version" }}' plex
-echo Tautulli
-docker inspect -f '{{ index .Config.Labels "build_version" }}' tautulli
-echo Seerr
-docker inspect -f '{{ index .Config.Labels "build_version" }}' seerr
-echo Radarr
-docker inspect -f '{{ index .Config.Labels "build_version" }}' radarr
-echo Sonarr
-docker inspect -f '{{ index .Config.Labels "build_version" }}' sonarr
-echo Jackett
-docker inspect -f '{{ index .Config.Labels "build_version" }}' jackett
-echo Flaresolverr
-docker inspect -f '{{ index .Config.Labels "build_version" }}' flaresolverr
-echo qBittorrent
-docker inspect -f '{{ index .Config.Labels "build_version" }}' qbittorrent
+echo "Plexx Modules Updated Version"
+print_versions
